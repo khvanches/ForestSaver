@@ -1,5 +1,6 @@
 import { appendFile, mkdir } from "node:fs/promises"
 import { NextRequest, NextResponse } from "next/server"
+import { notifyTelegram } from "@/lib/telegram"
 import { sendEmail } from "@/lib/email"
 
 export async function POST(req: NextRequest) {
@@ -28,18 +29,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false }, { status: 503 })
   }
 
-  const token = process.env.TELEGRAM_BOT_TOKEN
-  const chatId = process.env.TELEGRAM_CHAT_ID
-  if (token && chatId) {
-    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text: "🌿 Новая заявка на помощь лесу" }),
-      signal: AbortSignal.timeout(4000),
-    }).then(res => {
-      if (!res.ok) console.error("[contact] Telegram", res.status)
-    }).catch(() => console.error("[contact] Telegram недоступен"))
-  }
+  await notifyTelegram("contact", "🌿 Новая заявка на помощь лесу")
   if (process.env.SMTP_USER && process.env.SMTP_PASS) {
     const text = [name, email, phone, message].join("\n").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
     await sendEmail("Новая заявка на помощь лесу", `<pre>${text}</pre>`)

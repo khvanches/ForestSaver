@@ -1,6 +1,7 @@
 import { appendFile, mkdir } from "node:fs/promises"
 import { after, NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
+import { notifyTelegram } from "@/lib/telegram"
 import { sendEmail } from "@/lib/email"
 import { generateCertificate } from "@/lib/certificate"
 import { gifts } from "@/lib/gifts"
@@ -36,18 +37,7 @@ export async function POST(req: NextRequest) {
   }
 
   after(async () => {
-    const token = process.env.TELEGRAM_BOT_TOKEN
-    const chatId = process.env.TELEGRAM_CHAT_ID
-    if (token && chatId) {
-      const base = process.env.TELEGRAM_API_BASE || "https://api.telegram.org"
-      const response = await fetch(`${base}/bot${token}/sendMessage`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: chatId, text: `🌲 Новая заявка на посадку: ${title} · ${price}` }),
-        signal: AbortSignal.timeout(4000),
-      }).catch(() => null)
-      if (!response?.ok) console.error("[order] Ошибка отправки в Telegram")
-    }
+    await notifyTelegram("order", `🌲 Новая заявка на посадку: ${title} · ${price}`)
     if (!process.env.SMTP_USER || !process.env.SMTP_PASS) return
     const pdf = await generateCertificate({ recipient, certNumber, date: now.toLocaleDateString("ru-RU") })
       .catch(() => {
