@@ -1,3 +1,4 @@
+import { ContactSection } from "@/components/contact-section"
 import type { Metadata } from "next"
 import { HeroSection } from "@/components/hero-section"
 import { AboutSection } from "@/components/about-section"
@@ -124,6 +125,7 @@ export default function Home() {
         <GiftSection />
         <FaqSection />
         <EndangeredSection />
+        <ContactSection />
         <Footer />
       </main>
     </>

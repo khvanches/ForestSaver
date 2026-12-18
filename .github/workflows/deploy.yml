@@ -18,6 +18,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
     permissions:
       contents: read
       packages: write
@@ -37,6 +39,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push Docker image
+        id: image
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -57,29 +60,32 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Setup SSH
+      - name: Configure SSH for the production server
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.SSH_PRIVATE_KEY }}" | base64 -d > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -H ${{ secrets.SSH_HOST }} >> ~/.ssh/known_hosts
+          install -d -m 700 ~/.ssh
+          umask 077
+          printf '%s' "$SSH_PRIVATE_KEY" | base64 -d > ~/.ssh/id_deploy
+          echo 'podariles.ru ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF4sRM+0T0lA5ItPLCKBUS0Wh01nOtJgdNJrPY2ZarBC' >> ~/.ssh/known_hosts
 
-      - name: Copy docker-compose.yml to server
+      - name: Deploy the image built by this run
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
         run: |
-          scp -i ~/.ssh/id_deploy docker-compose.yml \
-            ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:${{ env.DEPLOY_PATH }}/
-
-      - name: Deploy
-        run: |
-          ssh -i ~/.ssh/id_deploy ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} "
-            cd ${{ env.DEPLOY_PATH }}
-            docker compose pull
-            docker compose up -d --remove-orphans
-            docker image prune -f
-          "
-
-      - name: Smoke test
-        run: |
-          sleep 5
-          ssh -i ~/.ssh/id_deploy ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} \
-            "curl -sf http://localhost:3000 > /dev/null || (echo 'Smoke test failed' && exit 1)"
+          set -eu
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          sed -i "s|ghcr.io/khvanches/forestsaver:latest|$IMAGE_NAME@$DIGEST|" docker-compose.yml
+          grep -Fq "$IMAGE_NAME@$DIGEST" docker-compose.yml
+          scp -i ~/.ssh/id_deploy docker-compose.yml deploy@podariles.ru:$DEPLOY_PATH/compose.next.yml
+          ssh -i ~/.ssh/id_deploy deploy@podariles.ru "set -eu
+            cd $DEPLOY_PATH
+            test \"\$(docker compose -f compose.next.yml config --images)\" = \"$IMAGE_NAME@$DIGEST\"
+            docker compose -f compose.next.yml pull
+            cp docker-compose.yml compose.previous.yml
+            mv compose.next.yml docker-compose.yml
+            if ! docker compose up -d --wait --wait-timeout 90 || ! curl -fsS http://127.0.0.1:3000/ >/dev/null; then
+              cp compose.previous.yml docker-compose.yml
+              docker compose up -d --pull never
+              exit 1
+            fi"

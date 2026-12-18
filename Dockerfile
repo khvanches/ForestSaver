@@ -29,6 +29,7 @@ COPY --from=builder /app/public/images ./public/images
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
+RUN mkdir -p /app/data && chown nextjs:nodejs /app/data && chmod 700 /app/data
 USER nextjs
 EXPOSE 3000
 CMD ["node", "server.js"]
