@@ -3,36 +3,37 @@
 import { useState } from "react"
 import { Gift, TreePine, Trees, TreeDeciduous, Check, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
 import { cn } from "@/lib/utils"
 import Link from "next/link"
 
+import { gifts } from "@/lib/gifts"
+
 const giftOptions = [
   {
     id: "one",
+    popular: false,
     icon: TreePine,
-    title: "Одно дерево",
-    price: "250 ₽",
+    ...gifts.one,
     description: "Идеально как символический подарок",
     features: ["Сертификат с именем получателя", "GPS-координаты дерева", "Фотоотчёт через год"]
   },
   {
     id: "grove",
     icon: Trees,
-    title: "Роща (5 деревьев)",
-    price: "1 000 ₽",
+    ...gifts.grove,
     description: "Популярный выбор для особых событий",
     features: ["Персональный сертификат", "GPS-координаты всех деревьев", "Табличка с именем в роще"],
     popular: true
   },
   {
     id: "vip",
+    popular: false,
     icon: TreeDeciduous,
-    title: "VIP посадка",
-    price: "3 000 ₽",
+    ...gifts.vip,
     description: "Премиальный вклад в будущее планеты",
     features: ["VIP-сертификат", "С именной табличкой", "Фотоотчет о посадке"]
   }
@@ -43,26 +44,45 @@ export function GiftSection() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [form, setForm] = useState({ name: "", email: "", phone: "", recipient: "" })
-  const [agreed, setAgreed] = useState(true)
+  const [agreed, setAgreed] = useState(false)
+  const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
 
   const selectedOption = giftOptions.find(o => o.id === selectedGift)!
 
   const handleSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault()
+    if (!agreed || loading) return
     setLoading(true)
-    await fetch("/api/order", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...form, giftTitle: selectedOption.title, giftPrice: selectedOption.price }),
-    }).catch(() => {})
-    setLoading(false)
-    setSubmitted(true)
+    setError("")
+    try {
+      const response = await fetch("/api/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...form, giftId: selectedGift, agreed }),
+      })
+      if (response.status === 400) {
+        setError("Проверьте имя, почту, телефон и имя получателя.")
+        return
+      }
+      if (!response.ok || !(await response.json()).ok) throw new Error()
+      setForm({ name: "", email: "", phone: "", recipient: "" })
+      setAgreed(false)
+      setSubmitted(true)
+    } catch {
+      setError("Не удалось подтвердить приём заявки. Проверьте соединение и попробуйте ещё раз.")
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleOpenChange = (open: boolean) => {
+    if (loading) return
     setDialogOpen(open)
-    if (!open) setSubmitted(false)
+    if (open) {
+      setSubmitted(false)
+      setError("")
+    }
   }
 
   return (
@@ -86,6 +106,7 @@ export function GiftSection() {
           {giftOptions.map((option) => (
             <button
               key={option.id}
+              aria-pressed={selectedGift === option.id}
               onClick={() => setSelectedGift(option.id)}
               className={cn(
                 "relative p-6 rounded-2xl border-2 text-left transition-all",
@@ -120,24 +141,23 @@ export function GiftSection() {
           ))}
         </div>
 
-        <div className="text-center mt-12">
-          <p className="text-muted-foreground mb-4">Для оформления заказа напишите нам на почту.</p>
-          <a
-            href="mailto:podariles@mail.ru"
-            className="inline-flex items-center gap-2 text-lg px-10 py-4 rounded-xl bg-primary text-primary-foreground font-medium hover:bg-primary/90 transition-colors"
-          >
-            podariles@mail.ru
-          </a>
-        </div>
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={handleOpenChange}>
-        <DialogContent className="sm:max-w-lg">
+        <div className="mt-10 text-center">
+          <DialogTrigger asChild>
+            <Button size="lg" className="h-auto rounded-xl px-8 py-4 text-lg">
+              <Gift aria-hidden="true" />
+              Оформить заказ
+            </Button>
+          </DialogTrigger>
+        </div>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle className="font-serif text-xl leading-snug">
-              Создание заявки на посадку —{" "}
-              <span className="text-primary">{selectedOption.title} · {selectedOption.price}</span>
-            </DialogTitle>
+            <DialogTitle className="font-serif text-2xl">Заявка на посадку</DialogTitle>
+            <DialogDescription className="font-medium text-primary">
+              {selectedOption.title} · {selectedOption.price}
+            </DialogDescription>
           </DialogHeader>
 
           {submitted ? (
@@ -149,11 +169,12 @@ export function GiftSection() {
               <p className="text-muted-foreground">Мы свяжемся с вами по почте в ближайшее время.</p>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-4 pt-2">
+            <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-1.5">
                 <Label htmlFor="name">Имя <span className="text-red-500">*</span></Label>
                 <Input
                   id="name"
+                  maxLength={100}
                   placeholder="Иван Иванов"
                   required
                   value={form.name}
@@ -165,6 +186,7 @@ export function GiftSection() {
                 <Label htmlFor="email">Почта <span className="text-red-500">*</span></Label>
                 <Input
                   id="email"
+                  maxLength={254}
                   type="email"
                   placeholder="ivan@example.com"
                   required
@@ -177,6 +199,7 @@ export function GiftSection() {
                 <Label htmlFor="phone">Телефон <span className="text-red-500">*</span></Label>
                 <Input
                   id="phone"
+                  maxLength={32}
                   type="tel"
                   placeholder="+7 900 000-00-00"
                   required
@@ -186,35 +209,36 @@ export function GiftSection() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="recipient">
-                  Кому предназначен подарок <span className="text-red-500">*</span>
-                  <span className="text-muted-foreground font-normal"> (будет указано на сертификате)</span>
+                <Label htmlFor="recipient" className="block">
+                  Имя получателя <span className="text-red-500">*</span>
+                  <span className="text-muted-foreground font-normal"> (для сертификата)</span>
                 </Label>
                 <Input
                   id="recipient"
-                  placeholder="Любимой Маме, Лучшему Другу..."
+                  maxLength={80}
+                  placeholder="Анна Петрова"
                   required
                   value={form.recipient}
                   onChange={e => setForm(f => ({ ...f, recipient: e.target.value }))}
                 />
               </div>
 
-              <Button type="submit" className="w-full mt-2" size="lg" disabled={!agreed || loading}>
-                {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                Отправить заявку
-              </Button>
-
               <div className="flex items-start gap-3 mt-4">
                 <Checkbox
                   id="agreed"
                   checked={agreed}
-                  onCheckedChange={v => setAgreed(!!v)}
+                  onCheckedChange={v => setAgreed(v === true)}
                   className="mt-0.5"
                 />
-                <Label htmlFor="agreed" className="text-sm text-foreground font-normal leading-snug cursor-pointer whitespace-nowrap">
+                <Label htmlFor="agreed" className="text-sm text-foreground font-normal leading-snug cursor-pointer block">
                   Я принимаю <Link href="/oferta" target="_blank" className="text-primary underline underline-offset-2 hover:text-primary/80">условия оферты</Link> и <Link href="/privacy" target="_blank" className="text-primary underline underline-offset-2 hover:text-primary/80">политику конфиденциальности</Link>
                 </Label>
               </div>
+              {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+              <Button type="submit" className="w-full mt-2" size="lg" disabled={!agreed || loading}>
+                {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                Отправить заявку
+              </Button>
             </form>
           )}
         </DialogContent>
